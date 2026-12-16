@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Terjang? Naik motor sekarang atau tunggu reda</title>
+  <meta name="description" content="Satu pertanyaan buat yang mau naik motor: gas sekarang, tunggu reda, atau pakai jas hujan. Dari ramalan hujan per jam.">
+  <meta name="theme-color" content="#2A2A28">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/overpass-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body data-word="CEK">
+  <header>
+    <p class="name">Terjang?</p>
+    <p class="place"><span id="place">Surabaya</span> <button type="button" class="quiet" id="locate">Pakai lokasi gua</button></p>
+  </header>
+
+  <main>
+    <h1>Naik motor sekarang?</h1>
+
+    <div class="road" aria-hidden="true">
+      <canvas id="rain"></canvas>
+      <div class="word" id="word"></div>
+      <div class="tyre"></div>
+    </div>
+
+    <div class="answer">
+      <p class="line" id="answer" role="status"><span class="spoken" id="spoken"></span> <span id="line">Ngecek langit Surabaya dulu.</span></p>
+      <button type="button" class="loud" id="correct" hidden></button>
+      <button type="button" class="loud" id="retry" hidden>Coba lagi</button>
+    </div>
+
+    <section class="hours" id="forecast" aria-labelledby="hours-title">
+      <h2 id="hours-title">Jam berapa basahnya?</h2>
+      <ol id="hours"></ol>
+    </section>
+  </main>
+
+  <footer>
+    <p>Ramalan per jam dari <a href="https://open-meteo.com/">Open-Meteo</a>, buat area seluas kota. Hujan lokal bisa meleset.<span id="fetched"></span></p>
+  </footer>
+  <noscript><p>Terjang butuh JavaScript buat ngambil ramalan hujan.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "Terjang?",
+  "short_name": "Terjang",
+  "description": "Naik motor sekarang atau tunggu reda?",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#2A2A28",
+  "theme_color": "#2A2A28",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
