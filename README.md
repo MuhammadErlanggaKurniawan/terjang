@@ -5,7 +5,7 @@ Web app satu layar buat yang mau naik motor: gas sekarang, buruan, tunggu reda, 
 Yang lagi kejadian selalu menang dari ramalan. Urutannya:
 
 1. **Mata lo.** Tombol "Di sini udah hujan" dan "Di sini kering kok".
-2. **Bandara terdekat**, maksimal 30 km: laporan cuaca (METAR) tiap 30 menit lewat [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Petir tanpa hujan dihitung rawan selama 90 menit.
+2. **Bandara terdekat**: laporan cuaca (METAR) tiap 30 menit lewat [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Sampai 10 km dianggap sama dengan langit lo. Dari 10 sampai 30 km cuma jadi tanda rawan, karena hujan di satu tempat belum tentu hujan di tempat lain: di Halim dan Soekarno-Hatta yang jaraknya 30 km, pas satu hujan yang satunya ikut hujan sekitar 30% (November sampai pertengahan Desember 2026). Petir tanpa hujan dihitung rawan selama 90 menit.
 3. **Peringatan dini BMKG**, kena titik lo atau dalam 10 km: [data terbuka BMKG (Badan Meteorologi, Klimatologi, dan Geofisika)](https://data.bmkg.go.id/peringatan-dini-cuaca/).
 4. **Ramalan per jam** [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), cuma buat jam berikutnya. Dianggap hujan kalau peluangnya 50% ke atas dan minimal 1 mm per jam.
 

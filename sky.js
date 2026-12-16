@@ -54,7 +54,8 @@ export function nearestReport(currents, place) {
     .map((row) => ({ row, km: kilometres(place, { latitude: row.lat, longitude: row.lon }) }))
     .sort((a, b) => a.km - b.km);
   if (!closest || closest.km > STATION_KM) return null;
-  return { name: AIRPORTS[closest.row.station] ?? 'Bandara terdekat', ...readMetar(closest.row.raw, new Date(closest.row.utc_valid)) };
+  const name = AIRPORTS[closest.row.station] ?? 'Bandara terdekat';
+  return { name, km: closest.km, ...readMetar(closest.row.raw, new Date(closest.row.utc_valid)) };
 }
 
 /** Links to the warnings worth opening for this place, out of the whole country's. */

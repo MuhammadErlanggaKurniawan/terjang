@@ -1,10 +1,11 @@
-import { answer, describe, jam, toSlots, weigh } from './logic.js';
+import { answer, describe, distance, jam, toSlots, weigh } from './logic.js';
 import { nearestReport, readWarning, warningLinks } from './sky.js';
 import { paintWord } from './letters.js';
 import { makeRain } from './rain.js';
 
 const $ = (id) => document.getElementById(id);
-const SURABAYA = { name: 'Surabaya', latitude: -7.25, longitude: 112.75 };
+// `spot` is what distances are measured from; until the rider shares a location that is the middle of the city.
+const SURABAYA = { name: 'Surabaya', spot: 'tengah Surabaya', latitude: -7.25, longitude: 112.75 };
 const STALE_MS = 10 * 60 * 1000;
 
 const rain = makeRain($('rain'));
@@ -74,18 +75,19 @@ function glyph(kind) {
 }
 
 /** Who said what, so the rider can judge the answer instead of trusting it. */
-function sources({ warning, report, fresh }) {
+function sources({ warning, report, fresh, spot }) {
   const rows = [];
   if (data.report === undefined) rows.push(['Bandara terdekat', 'gak kejawab, jadi belum dihitung']);
-  else if (!report) rows.push(['Bandara', 'gak ada yang dekat lo']);
+  else if (!report) rows.push(['Bandara', `gak ada yang dekat ${spot}`]);
   else {
     const ending = fresh && report.until ? `, perkiraannya sampai jam ${jam(report.until)}` : '';
-    rows.push([`${report.name} jam ${jam(report.at)}`, fresh ? describe(report) + ending : 'laporannya udah lama, jadi gak dihitung']);
+    const detail = fresh ? `${describe(report)}${ending}` : 'laporannya udah lama, jadi gak dihitung';
+    rows.push([`${report.name} jam ${jam(report.at)}`, `${detail}. Jaraknya ${distance(report.km, spot)}`]);
   }
   if (data.warnings === undefined) rows.push(['BMKG', 'gak kejawab, jadi belum dihitung']);
-  else if (!warning) rows.push(['BMKG', 'gak ada peringatan hujan lebat di dekat lo']);
+  else if (!warning) rows.push(['BMKG', `gak ada peringatan hujan lebat di dekat ${spot}`]);
   else {
-    const where = warning.km > 0 ? `${Math.max(1, Math.round(warning.km))} km dari titik lo` : 'kena tempat lo';
+    const where = warning.km > 0 ? distance(warning.km, spot) : `kena ${spot === 'lo' ? 'tempat lo' : spot}`;
     rows.push(['BMKG', `peringatan hujan lebat + petir jam ${jam(warning.from)} sampai ${jam(warning.to)}, ${where}`]);
   }
   rows.push(['Ramalan per jam', 'cuma buat jam berikutnya. Sering meleset: 15 Nov sampai 16 Des, dari 17 jam hujan serius di Juanda cuma 7 yang ketangkep']);
@@ -93,7 +95,7 @@ function sources({ warning, report, fresh }) {
 }
 
 function render() {
-  const sky = weigh({ ...data, says, now: new Date() });
+  const sky = weigh({ ...data, says, spot: place.spot, now: new Date() });
   $('hours').innerHTML = sky.slots.map((slot) => `<li>${glyph(slot.kind)}<b>${jam(slot.start)}</b>${slot.kind}</li>`).join('');
   $('sources').replaceChildren(...sources(sky).map(([who, what]) => {
     const [pair, term, detail] = ['div', 'dt', 'dd'].map((tag) => document.createElement(tag));
@@ -185,7 +187,7 @@ function locate() {
   button.textContent = 'Nyari lokasi';
   navigator.geolocation.getCurrentPosition(({ coords }) => {
     // Two decimals is about a kilometre: enough for these sources, and not a home address.
-    place = { name: 'Lokasi lo', latitude: Number(coords.latitude.toFixed(2)), longitude: Number(coords.longitude.toFixed(2)) };
+    place = { name: 'Lokasi lo', spot: 'lo', latitude: Number(coords.latitude.toFixed(2)), longitude: Number(coords.longitude.toFixed(2)) };
     $('place').textContent = place.name;
     button.hidden = true;
     load();
@@ -193,7 +195,15 @@ function locate() {
     button.disabled = false;
     button.textContent = 'Coba lagi';
     $('place').textContent = 'Gagal, pakai Surabaya';
-  }, { timeout: 10000, maximumAge: STALE_MS });
+    if (!data) load();
+  }, { timeout: 8000, maximumAge: STALE_MS });
+}
+
+/** Uses the rider's location straight away when they allowed it before, and never asks uninvited. */
+async function start() {
+  const permission = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
+  if (permission?.state === 'granted') locate();
+  else load();
 }
 
 $('correct').addEventListener('click', () => {
@@ -208,4 +218,4 @@ document.addEventListener('visibilitychange', () => {
 new ResizeObserver(() => { if (word) paintWord($('word'), word); }).observe($('word'));
 
 roughen();
-load();
+start();

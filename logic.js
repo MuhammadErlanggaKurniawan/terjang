@@ -10,6 +10,9 @@ const HOUR_MS = 60 * MINUTE_MS;
 const GETTING_READY_MS = 15 * MINUTE_MS;
 // Airports report every half hour; older than this says little about now.
 const REPORT_FRESH_MS = 75 * MINUTE_MS;
+// Closer than this, the airport's weather is taken as the rider's own. Farther off it is only a sign: between Halim and
+// Soekarno-Hatta, 30 km apart, rain at one meant rain at the other within 15 minutes about 30% of the time.
+const SAME_SKY_KM = 10;
 // At Juanda (15 Nov to 16 Dec 2026) rain followed thunder within 90 minutes 10 times out of 28, against 18 out of 363 at any time.
 const THUNDER_MS = 90 * MINUTE_MS;
 const SLOTS = 7;
@@ -50,12 +53,14 @@ export function describe({ kind, thunder }) {
 /**
  * What is seen beats what is forecast: the rider first (`says`: 'hujan', 'kering' or null), then the nearest airport,
  * and the hourly forecast only for what nobody has seen yet. `warnings` is undefined when BMKG couldn't be reached.
+ * `spot` is what distances are measured from, in words: 'lo', or the city when the rider's position is unknown.
  */
-export function weigh({ slots, report = null, warnings, says = null, now }) {
+export function weigh({ slots, report = null, warnings, says = null, spot = 'lo', now }) {
   const seen = report && now - report.at <= REPORT_FRESH_MS ? report : null;
+  const here = seen && seen.km <= SAME_SKY_KM ? seen : null;
   const wetThere = Boolean(seen && isWet(seen));
-  const witnessed = says ? says === 'hujan' : wetThere;
-  const raining = witnessed || (!says && !seen && isWet(slots[0]));
+  const witnessed = says ? says === 'hujan' : Boolean(here && isWet(here));
+  const raining = witnessed || (!says && !here && isWet(slots[0]));
   const warning = (warnings ?? []).filter(({ to }) => to > now).sort((a, b) => a.km - b.km)[0] ?? null;
 
   let until = null;
@@ -68,37 +73,44 @@ export function weigh({ slots, report = null, warnings, says = null, now }) {
   }
 
   const risks = [];
+  if (wetThere && !raining) risks.push({ by: 'hujan', from: seen.at, to: later(seen.at, THUNDER_MS) });
   if (warning) risks.push({ by: 'bmkg', ...warning });
-  if (says === 'kering' && wetThere) risks.push({ by: 'hujan', from: seen.at, to: later(seen.at, THUNDER_MS) });
   if (seen?.expects) risks.push({ by: 'tren', ...seen.expects });
   if (seen?.thunder && !wetThere) risks.push({ by: 'petir', from: seen.at, to: later(seen.at, THUNDER_MS) });
 
   const weighed = slots.map((slot, i) => {
     let { kind } = slot;
-    if (i === 0 && !raining && (says || seen)) kind = !says && seen.kind === 'gerimis' ? 'gerimis' : 'kering';
+    if (i === 0 && !raining && (says || here)) kind = !says && here.kind === 'gerimis' ? 'gerimis' : 'kering';
     if (raining && (i === 0 || (until && slot.start < until)) && !isWet({ kind })) kind = wetThere ? seen.kind : 'hujan';
     const end = later(slot.start, HOUR_MS);
     const risk = risks.find(({ from, to }) => from < end && to > slot.start && to > now);
     return risk && !isWet({ kind }) ? { ...slot, kind: 'rawan', risk } : { ...slot, kind };
   });
-  return { slots: weighed, raining, until, warning, report, fresh: Boolean(seen), guessing: !seen && !says && !warnings, says, now };
+  return { slots: weighed, raining, until, warning, report, fresh: Boolean(seen), guessing: !seen && !says && !warnings, says, spot, now };
 }
 
-function whyRisky({ by, from, to, km }, { report, now }) {
+export const distance = (km, spot) => `${Math.max(1, Math.round(km))} km dari ${spot}`;
+
+/** "Juanda", or "Juanda, 15 km dari lo," when it is too far to speak for the rider's own sky. */
+const airportOf = ({ report, spot }) => report.km > SAME_SKY_KM ? `${report.name}, ${distance(report.km, spot)},` : report.name;
+
+function whyRisky({ by, from, to, km }, sky) {
+  const { report, spot, now } = sky;
   if (by === 'bmkg') {
     const when = from > now ? `mulai jam ${jam(from)}` : `sampai jam ${jam(to)}`;
-    return `BMKG: hujan lebat + petir bisa turun ${when}${km > 0 ? ' di dekat lo' : ''}. Bawa jas hujan.`;
+    return `BMKG: hujan lebat + petir bisa turun ${when}${km > 0 ? ` di dekat ${spot}` : ''}. Bawa jas hujan.`;
   }
-  if (by === 'petir') return `${report.name} udah ada petir. Hujan bisa nyusul.`;
-  if (by === 'tren') return `${report.name}: hujan bisa turun sampai jam ${jam(to)}.`;
-  return `${report.name} lagi ${describe(report)}. Bisa nyampe tempat lo.`;
+  const airport = airportOf(sky);
+  if (by === 'petir') return `${airport} udah ada petir. Hujan bisa nyusul.`;
+  if (by === 'tren') return `${airport} bisa hujan sampai jam ${jam(to)}.`;
+  return `${airport} lagi ${describe(report)}. Bisa nyampe tempat lo.`;
 }
 
 export function answer(sky) {
   const { slots, until, report, fresh, says } = sky;
 
   if (isWet(slots[0])) {
-    const now = fresh && !says && isWet(report) ? `${report.name} lagi ${describe(report)}. ` : '';
+    const now = says ? '' : fresh && isWet(report) ? `${airportOf(sky)} lagi ${describe(report)}. ` : 'Ramalannya lagi hujan. ';
     const dry = slots.findIndex((slot) => !isWet(slot));
     if (dry === -1) {
       return { word: 'TERJANG', line: `${now}Sampai jam ${jam(later(slots.at(-1).start, HOUR_MS))} belum ada tanda reda. Pakai jas hujan.` };

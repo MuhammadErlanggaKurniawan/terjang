@@ -11,7 +11,8 @@ const forecast = (from, rain) => ({
 });
 const DRY = [10, 0], WET = [90, 2], DRIZZLE = [95, 0.8], POUR = [98, 14];
 const ask = (from, rain, now, more = {}) => answer(weigh({ slots: toSlots(forecast(from, rain), now), warnings: [], now, ...more }));
-const juanda = (hour, minute, more) => ({ name: 'Juanda', at: at(hour, minute), kind: 'kering', thunder: false, until: null, expects: null, ...more });
+// Five kilometres away unless a test says otherwise, which is close enough to be the rider's own sky.
+const juanda = (hour, minute, more) => ({ name: 'Juanda', km: 5, at: at(hour, minute), kind: 'kering', thunder: false, until: null, expects: null, ...more });
 const hours = (count, rain) => Array(count).fill(rain);
 
 test('kinds of rain', () => {
@@ -35,10 +36,24 @@ test('the forecast alone', () => {
   assert.deepEqual(ask(17, hours(7, DRY), at(17, 5)), { word: 'GAS', line: 'Gak kelihatan hujan 6 jam ke depan.' });
   assert.deepEqual(ask(17, [DRY, DRY, DRY, WET], at(17, 5)), { word: 'GAS', line: 'Ramalannya hujan baru mulai jam 20.00.' });
   assert.deepEqual(ask(17, [DRY, WET, DRY], at(17, 5)), { word: 'BURUAN', line: 'Ramalannya hujan mulai jam 18.00.' });
-  assert.deepEqual(ask(17, [WET, POUR, DRY, DRY], at(17, 5)), { word: 'TUNGGU', line: 'Reda sekitar jam 19.00.' });
-  assert.deepEqual(ask(17, hours(7, POUR), at(17, 5)), { word: 'TERJANG', line: 'Sampai jam 00.00 belum ada tanda reda. Pakai jas hujan.' });
+  assert.deepEqual(ask(17, [WET, POUR, DRY, DRY], at(17, 5)), { word: 'TUNGGU', line: 'Ramalannya lagi hujan. Reda sekitar jam 19.00.' });
+  assert.deepEqual(ask(17, hours(7, POUR), at(17, 5)), { word: 'TERJANG', line: 'Ramalannya lagi hujan. Sampai jam 00.00 belum ada tanda reda. Pakai jas hujan.' });
   assert.equal(ask(17, [DRIZZLE, DRY, DRY], at(17, 5)).line, 'Paling gerimis. Hujan beneran gak kelihatan 2 jam ke depan.');
-  assert.equal(ask(17, [WET, DRY, WET], at(17, 5)).line, 'Reda sekitar jam 18.00. Sejam kemudian bisa hujan lagi.');
+  assert.equal(ask(17, [WET, DRY, WET], at(17, 5)).line, 'Ramalannya lagi hujan. Reda sekitar jam 18.00. Sejam kemudian bisa hujan lagi.');
+});
+
+test('an airport across town warns, but does not speak for the rider', () => {
+  const far = (more) => ({ report: juanda(17, 30, { km: 14.9, ...more }) });
+  const storm = { kind: 'deras', thunder: true, until: at(18, 30) };
+  assert.deepEqual(ask(17, hours(8, DRY), at(17, 44), far(storm)),
+    { word: 'BURUAN', line: 'Juanda, 15 km dari lo, lagi hujan deras + petir. Bisa nyampe tempat lo.' });
+  assert.equal(ask(17, hours(8, DRY), at(17, 44), { ...far(storm), spot: 'tengah Surabaya' }).line,
+    'Juanda, 15 km dari tengah Surabaya, lagi hujan deras + petir. Bisa nyampe tempat lo.');
+  assert.equal(ask(17, hours(8, DRY), at(17, 44), far({ thunder: true })).line, 'Juanda, 15 km dari lo, udah ada petir. Hujan bisa nyusul.');
+  // Dry over there leaves the forecast for here standing.
+  assert.equal(ask(17, [WET, DRY, DRY], at(17, 40), far()).word, 'TUNGGU');
+  // The rider sees it raining too: now the airport's trend counts.
+  assert.deepEqual(ask(17, hours(8, DRY), at(17, 44), { ...far(storm), says: 'hujan' }), { word: 'TUNGGU', line: 'Reda sekitar jam 18.30.' });
 });
 
 test('16 December, 17.44: a storm at Juanda that the forecast called drizzle', () => {
