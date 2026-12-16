@@ -83,6 +83,10 @@ h2 { font-weight: 800; font-size: 1.0625rem; letter-spacing: -0.01em; margin-bot
 .hours .ring { fill: none; stroke-width: 2.5; }
 .hours b { font-weight: 800; font-size: clamp(0.75rem, 3.9vw, 0.9375rem); }
 
+.sources { margin-top: 26px; }
+.sources dt { font-weight: 800; }
+.sources dd { padding: 0; margin: 0 0 10px; max-width: 52ch; }
+
 footer { margin-top: 18px; font-size: 0.875rem; }
 footer p { max-width: 62ch; }
 
@@ -91,7 +95,10 @@ footer p { max-width: 62ch; }
   main { display: grid; grid-template: auto minmax(300px, 1fr) auto / 5fr 7fr; column-gap: 48px; }
   h1, .road { grid-column: 1 / -1; }
   .answer { padding-top: 26px; align-content: start; }
+  .details { display: contents; }
   .hours { padding-top: 28px; }
+  .sources { grid-column: 1 / -1; margin-top: 12px; }
+  .sources dl { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 48px; }
   .hours svg { height: 84px; }
   .hours li { font-size: 0.9375rem; }
   .hours b { font-size: 1.125rem; }
@@ -103,6 +110,14 @@ footer p { max-width: 62ch; }
   .painting svg { animation: roll 0.42s cubic-bezier(0.3, 0, 0.2, 1) calc(var(--i) * 65ms) backwards; }
   .painting + .tyre { animation: roll 0.6s 0.75s cubic-bezier(0.5, 0, 0.6, 1) backwards; }
   @keyframes roll { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+
+  /* Lane dashes pass by while the sources are being asked. */
+  [data-word='CEK'] .road::before {
+    content: ''; position: absolute; inset: -140px auto 0 calc(50% - 12px); width: 24px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='140'%3E%3Cpath fill='%23fff' d='M0 0h24v80H0z'/%3E%3C/svg%3E") repeat-y;
+    animation: ride 0.5s linear 10;
+  }
+  @keyframes ride { to { transform: translateY(140px); } }
 }
 @media (prefers-reduced-motion: reduce) {
   body { transition: none; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Terjang? Naik motor sekarang atau tunggu reda</title>
-  <meta name="description" content="Satu pertanyaan buat yang mau naik motor: gas sekarang, tunggu reda, atau pakai jas hujan. Dari ramalan hujan per jam.">
+  <meta name="description" content="Satu pertanyaan buat yang mau naik motor: gas sekarang, tunggu reda, atau pakai jas hujan. Dari peringatan BMKG, laporan bandara, dan ramalan per jam.">
   <meta name="theme-color" content="#2A2A28">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -34,15 +34,21 @@
       <button type="button" class="loud" id="retry" hidden>Coba lagi</button>
     </div>
 
-    <section class="hours" id="forecast" aria-labelledby="hours-title">
-      <h2 id="hours-title">Jam berapa basahnya?</h2>
-      <ol id="hours"></ol>
-    </section>
+    <div class="details" id="details" hidden>
+      <section class="hours" aria-labelledby="hours-title">
+        <h2 id="hours-title">Jam berapa basahnya?</h2>
+        <ol id="hours"></ol>
+      </section>
+      <section class="sources" aria-labelledby="sources-title">
+        <h2 id="sources-title">Kata siapa?</h2>
+        <dl id="sources"></dl>
+      </section>
+    </div>
   </main>
 
   <footer>
-    <p>Ramalan per jam dari <a href="https://open-meteo.com/">Open-Meteo</a>, buat area seluas kota. Hujan lokal bisa meleset.<span id="fetched"></span></p>
+    <p>Peringatan dari <a href="https://data.bmkg.go.id/peringatan-dini-cuaca/">BMKG (Badan Meteorologi, Klimatologi, dan Geofisika)</a>, laporan bandara lewat <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>, ramalan dari <a href="https://open-meteo.com/">Open-Meteo</a>. Hujan lokal tetap bisa meleset, jadi lihat langit juga.<span id="fetched"></span></p>
   </footer>
-  <noscript><p>Terjang butuh JavaScript buat ngambil ramalan hujan.</p></noscript>
+  <noscript><p>Terjang butuh JavaScript buat ngambil data hujan.</p></noscript>
 </body>
 </html>
