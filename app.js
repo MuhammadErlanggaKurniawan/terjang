@@ -90,6 +90,27 @@ function fail(line) {
   $('retry').hidden = false;
 }
 
+/**
+ * Open-Meteo sometimes never picks up: 3 of 16 connections from Surabaya hung while the rest answered within 3 s.
+ * So a second and a third request go out while the first is still waiting, and whichever answers first is used.
+ */
+async function fetchForecast(url) {
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort(), 12000);
+  const request = async (delay) => {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const response = await fetch(url, { signal: stop.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  };
+  try {
+    return await Promise.any([request(0), request(3000), request(6000)]);
+  } finally {
+    clearTimeout(limit);
+    stop.abort();
+  }
+}
+
 async function load() {
   fetchedAt = Date.now();
   const query = new URLSearchParams({
@@ -97,9 +118,8 @@ async function load() {
     hourly: 'precipitation_probability,precipitation', forecast_hours: 10,
   });
   try {
-    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    slots = toSlots((await response.json()).hourly, new Date());
+    const forecast = await fetchForecast(`https://api.open-meteo.com/v1/forecast?${query}`);
+    slots = toSlots(forecast.hourly, new Date());
     if (slots.length < 2) throw new Error('forecast came back empty');
   } catch (error) {
     console.error(error);
