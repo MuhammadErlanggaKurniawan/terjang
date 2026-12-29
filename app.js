@@ -1,4 +1,5 @@
-import { answer, describe, distance, jam, toSlots, weigh } from './logic.js';
+import { answer, describe, distance, jam, toSlots, weigh, whereabouts } from './logic.js';
+import { readRadar, SIDE, tilesAround } from './radar.js';
 import { nearestReport, readWarning, warningLinks } from './sky.js';
 import { paintWord } from './letters.js';
 import { makeRain } from './rain.js';
@@ -6,12 +7,12 @@ import { makeRain } from './rain.js';
 const $ = (id) => document.getElementById(id);
 // `spot` is what distances are measured from; until the rider shares a location that is the middle of the city.
 const SURABAYA = { name: 'Surabaya', spot: 'tengah Surabaya', latitude: -7.25, longitude: 112.75 };
-const STALE_MS = 10 * 60 * 1000;
+const STALE_MS = 3 * 60 * 1000;
 
 const rain = makeRain($('rain'));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let place = SURABAYA;
-let data = null; // { slots, report, warnings }; the last two are undefined when their source didn't answer
+let data = null; // { slots, radar, report, warnings }; all but the first are undefined when their source didn't answer
 let says = null; // what the rider sees outside: 'hujan', 'kering', or null until they tell us
 let word = '';
 let fetchedAt = 0;
@@ -75,8 +76,12 @@ function glyph(kind) {
 }
 
 /** Who said what, so the rider can judge the answer instead of trusting it. */
-function sources({ warning, report, fresh, spot }) {
+function sources({ warning, scan, report, fresh, spot }) {
   const rows = [];
+  if (scan) {
+    const near = scan.near ? `Hujan terdekat ${whereabouts(scan.near)}` : 'Gak ada hujan dalam 25 km';
+    rows.push([`Radar jam ${jam(scan.at)}`, `${describe(scan)} di ${spot === 'lo' ? 'tempat lo' : spot}. ${near}`]);
+  } else rows.push(['Radar', data.radar ? 'gambarnya udah lama, jadi gak dihitung' : 'gak kejawab, jadi belum dihitung']);
   if (data.report === undefined) rows.push(['Bandara terdekat', 'gak kejawab, jadi belum dihitung']);
   else if (!report) rows.push(['Bandara', `gak ada yang dekat ${spot}`]);
   else {
@@ -145,13 +150,28 @@ async function get(url, read, patience) {
 
 async function getSlots() {
   const query = new URLSearchParams({
-    latitude: place.latitude, longitude: place.longitude, timeformat: 'unixtime',
+    // Two decimals is about a kilometre: enough for a forecast, and not a home address.
+    latitude: place.latitude.toFixed(2), longitude: place.longitude.toFixed(2), timeformat: 'unixtime',
     hourly: 'precipitation_probability,precipitation', forecast_hours: 10,
   });
   const forecast = await get(`https://api.open-meteo.com/v1/forecast?${query}`, 'json', 12000);
   const slots = toSlots(forecast.hourly, new Date());
   if (slots.length < 2) throw new Error('forecast came back empty');
   return slots;
+}
+
+/** Only whole map tiles are asked for, so the rider's position stays on the phone. */
+async function getRadar() {
+  const { latitude, longitude } = place;
+  const { host, radar } = await get('https://api.rainviewer.com/public/weather-maps.json', 'json', 9000);
+  const { path, time } = radar.past.at(-1);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SIDE;
+  const pen = canvas.getContext('2d', { willReadFrequently: true });
+  await Promise.all(tilesAround(place).map(async (tile) => {
+    pen.drawImage(await createImageBitmap(await get(`${host}${path}/${tile.path}`, 'blob', 9000)), tile.left, tile.top);
+  }));
+  return readRadar(pen.getImageData(0, 0, SIDE, SIDE).data, { latitude, longitude }, new Date(time * 1000));
 }
 
 async function getReport() {
@@ -166,11 +186,11 @@ async function getWarnings() {
 
 async function load() {
   fetchedAt = Date.now();
-  // The forecast fills the hours ahead and is required; the other two sharpen it and may fail without stopping the answer.
+  // The forecast fills the hours ahead and is required; the others sharpen it and may fail without stopping the answer.
   const optional = (promise) => promise.catch((error) => { console.warn(error); });
   try {
-    const [slots, report, warnings] = await Promise.all([getSlots(), optional(getReport()), optional(getWarnings())]);
-    data = { slots, report, warnings };
+    const [slots, radar, report, warnings] = await Promise.all([getSlots(), optional(getRadar()), optional(getReport()), optional(getWarnings())]);
+    data = { slots, radar, report, warnings };
   } catch (error) {
     console.error(error);
     fail(navigator.onLine ? 'Ramalannya gak kejawab. Coba sebentar lagi.' : 'HP lo lagi offline. Nyalain internet dulu.');
@@ -186,17 +206,19 @@ function locate() {
   button.disabled = true;
   button.textContent = 'Nyari lokasi';
   navigator.geolocation.getCurrentPosition(({ coords }) => {
-    // Two decimals is about a kilometre: enough for these sources, and not a home address.
-    place = { name: 'Lokasi lo', spot: 'lo', latitude: Number(coords.latitude.toFixed(2)), longitude: Number(coords.longitude.toFixed(2)) };
+    // A radar pixel is 600 m, so a fix vaguer than a kilometre may be looking at someone else's rain.
+    place = { name: coords.accuracy > 1000 ? 'Kira-kira lokasi lo' : 'Lokasi lo', spot: 'lo', latitude: coords.latitude, longitude: coords.longitude };
     $('place').textContent = place.name;
     button.hidden = true;
     load();
   }, () => {
+    // On the way back to the page, where they last were beats the middle of the city.
+    if (place !== SURABAYA) { load(); return; }
     button.disabled = false;
     button.textContent = 'Coba lagi';
     $('place').textContent = 'Gagal, pakai Surabaya';
     if (!data) load();
-  }, { timeout: 8000, maximumAge: STALE_MS });
+  }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
 }
 
 /** Uses the rider's location straight away when they allowed it before, and never asks uninvited. */
@@ -213,7 +235,10 @@ $('correct').addEventListener('click', () => {
 $('retry').addEventListener('click', load);
 $('locate').addEventListener('click', locate);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && Date.now() - fetchedAt > STALE_MS) load();
+  if (document.hidden || Date.now() - fetchedAt < STALE_MS) return;
+  // Someone who shared a location has probably ridden on since.
+  if (place === SURABAYA) load();
+  else locate();
 });
 new ResizeObserver(() => { if (word) paintWord($('word'), word); }).observe($('word'));
 

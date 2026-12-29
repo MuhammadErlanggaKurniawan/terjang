@@ -1,4 +1,4 @@
-// Turns what is falling now, what BMKG warns about and an hourly forecast into one answer. No DOM here, so node can test it.
+// Turns what the radar and the airport see, what BMKG warns about and an hourly forecast into one answer. No DOM here, so node can test it.
 
 // Below 1 mm an hour a rider gets damp, not soaked; from 5 mm the road itself is the problem.
 const SOAKING_MM = 1;
@@ -15,6 +15,12 @@ const REPORT_FRESH_MS = 75 * MINUTE_MS;
 const SAME_SKY_KM = 10;
 // At Juanda (15 Nov to 16 Dec 2026) rain followed thunder within 90 minutes 10 times out of 28, against 18 out of 363 at any time.
 const THUNDER_MS = 90 * MINUTE_MS;
+// A new radar picture comes every ten minutes; two missed ones and it no longer shows now.
+const RADAR_FRESH_MS = 30 * MINUTE_MS;
+// Around Java on 29 Dec 2026, rain reached 34% of the spots with rain within 6 km in the next half hour. Of all the spots it
+// reached, 76% had it that close. Following which way the rain moved did no better than distance alone.
+const NEAR_KM = 6;
+const NEAR_MS = 30 * MINUTE_MS;
 const SLOTS = 7;
 
 export function kindOf(chance, mm) {
@@ -51,13 +57,14 @@ export function describe({ kind, thunder }) {
 }
 
 /**
- * What is seen beats what is forecast: the rider first (`says`: 'hujan', 'kering' or null), then the nearest airport,
- * and the hourly forecast only for what nobody has seen yet. `warnings` is undefined when BMKG couldn't be reached.
+ * What is seen beats what is forecast: the rider first (`says`: 'hujan', 'kering' or null), then the radar over the spot,
+ * then the nearest airport, and the hourly forecast only for what nobody has seen yet. `warnings` is undefined when BMKG couldn't be reached.
  * `spot` is what distances are measured from, in words: 'lo', or the city when the rider's position is unknown.
  */
-export function weigh({ slots, report = null, warnings, says = null, spot = 'lo', now }) {
+export function weigh({ slots, radar = null, report = null, warnings, says = null, spot = 'lo', now }) {
   const seen = report && now - report.at <= REPORT_FRESH_MS ? report : null;
-  const here = seen && seen.km <= SAME_SKY_KM ? seen : null;
+  const scan = radar && now - radar.at <= RADAR_FRESH_MS ? radar : null;
+  const here = scan ?? (seen && seen.km <= SAME_SKY_KM ? seen : null);
   const wetThere = Boolean(seen && isWet(seen));
   const witnessed = says ? says === 'hujan' : Boolean(here && isWet(here));
   const raining = witnessed || (!says && !here && isWet(slots[0]));
@@ -73,7 +80,8 @@ export function weigh({ slots, report = null, warnings, says = null, spot = 'lo'
   }
 
   const risks = [];
-  if (wetThere && !raining) risks.push({ by: 'hujan', from: seen.at, to: later(seen.at, THUNDER_MS) });
+  if (scan?.near?.km <= NEAR_KM && !raining) risks.push({ by: 'radar', from: scan.at, to: later(now, NEAR_MS) });
+  if (wetThere && !raining && !scan) risks.push({ by: 'hujan', from: seen.at, to: later(seen.at, THUNDER_MS) });
   if (warning) risks.push({ by: 'bmkg', ...warning });
   if (seen?.expects) risks.push({ by: 'tren', ...seen.expects });
   if (seen?.thunder && !wetThere) risks.push({ by: 'petir', from: seen.at, to: later(seen.at, THUNDER_MS) });
@@ -81,12 +89,12 @@ export function weigh({ slots, report = null, warnings, says = null, spot = 'lo'
   const weighed = slots.map((slot, i) => {
     let { kind } = slot;
     if (i === 0 && !raining && (says || here)) kind = !says && here.kind === 'gerimis' ? 'gerimis' : 'kering';
-    if (raining && (i === 0 || (until && slot.start < until)) && !isWet({ kind })) kind = wetThere ? seen.kind : 'hujan';
+    if (raining && (i === 0 || (until && slot.start < until)) && !isWet({ kind })) kind = !says && scan ? scan.kind : wetThere ? seen.kind : 'hujan';
     const end = later(slot.start, HOUR_MS);
     const risk = risks.find(({ from, to }) => from < end && to > slot.start && to > now);
     return risk && !isWet({ kind }) ? { ...slot, kind: 'rawan', risk } : { ...slot, kind };
   });
-  return { slots: weighed, raining, until, warning, report, fresh: Boolean(seen), guessing: !seen && !says && !warnings, says, spot, now };
+  return { slots: weighed, raining, until, warning, scan, report, fresh: Boolean(seen), guessing: !scan && !seen && !says && !warnings, says, spot, now };
 }
 
 export const distance = (km, spot) => `${Math.max(1, Math.round(km))} km dari ${spot}`;
@@ -94,8 +102,14 @@ export const distance = (km, spot) => `${Math.max(1, Math.round(km))} km dari ${
 /** "Juanda", or "Juanda, 15 km dari lo," when it is too far to speak for the rider's own sky. */
 const airportOf = ({ report, spot }) => report.km > SAME_SKY_KM ? `${report.name}, ${distance(report.km, spot)},` : report.name;
 
+const at = (spot) => (spot === 'lo' ? 'tempat lo' : spot);
+
+/** The nearest rain on the radar: "4 km di timur". */
+export const whereabouts = ({ km, side }) => `${km < 1 ? 'kurang dari 1' : Math.round(km)} km di ${side}`;
+
 function whyRisky({ by, from, to, km }, sky) {
-  const { report, spot, now } = sky;
+  const { report, scan, spot, now } = sky;
+  if (by === 'radar') return `Di ${at(spot)} kering, tapi ada hujan ${whereabouts(scan.near)}.`;
   if (by === 'bmkg') {
     const when = from > now ? `mulai jam ${jam(from)}` : `sampai jam ${jam(to)}`;
     return `BMKG: hujan lebat + petir bisa turun ${when}${km > 0 ? ` di dekat ${spot}` : ''}. Bawa jas hujan.`;
@@ -107,9 +121,11 @@ function whyRisky({ by, from, to, km }, sky) {
 }
 
 export function answer(sky) {
-  const { slots, until, report, fresh, says } = sky;
+  const { slots, until, report, scan, fresh, says, spot } = sky;
 
   if (isWet(slots[0])) {
+    // Of the spots with rain on the radar, about 7 in 10 still had it an hour later, so no time is promised.
+    if (scan && !says) return { word: 'TUNGGU', line: `Di ${at(spot)} lagi ${describe(scan)}. Belum ketahuan kapan redanya, cek lagi nanti.` };
     const now = says ? '' : fresh && isWet(report) ? `${airportOf(sky)} lagi ${describe(report)}. ` : 'Ramalannya lagi hujan. ';
     const dry = slots.findIndex((slot) => !isWet(slot));
     if (dry === -1) {
@@ -125,9 +141,16 @@ export function answer(sky) {
   }
 
   const bad = slots.findIndex(isBad);
-  if (bad === 0 || bad === 1) {
+  // With the radar clear, a forecast of rain is mentioned but doesn't hurry anyone: at Juanda it was right 7 times out of 40.
+  const onlyForecast = Boolean(scan) && bad === 1 && isWet(slots[1]);
+  if ((bad === 0 || bad === 1) && !onlyForecast) {
     const { kind, risk, start } = slots[bad];
     return { word: 'BURUAN', line: kind === 'rawan' ? whyRisky(risk, sky) : `Ramalannya hujan mulai jam ${jam(start)}.` };
+  }
+  if (scan) {
+    const rain = scan.near ? `Hujan terdekat ${whereabouts(scan.near)}.` : 'Gak ada hujan dalam 25 km.';
+    const ahead = bad > 0 && isWet(slots[bad]) ? ` Ramalannya hujan mulai jam ${jam(slots[bad].start)}.` : '';
+    return { word: 'GAS', line: `Di ${at(spot)} kering. ${rain}${ahead}` };
   }
   const doubt = sky.guessing ? ' Ini cuma dari ramalan, cek langit dulu.' : '';
   const drizzle = slots[0].kind === 'gerimis' ? 'Paling gerimis. ' : '';
